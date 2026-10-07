@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Jaw Tracker</title>
+    <meta name="description" content="Camera-guided jaw and mouth exercises with hold timer, daily progress and range-of-motion tracking." />
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Jaw Tracker" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Jaw Tracker</h1>
+      <span id="today-label" class="muted"></span>
+    </header>
+
+    <main>
+      <!-- Home: today's progress and exercise list -->
+      <section id="view-home" class="view">
+        <div class="card today">
+          <div class="today-head">
+            <div>
+              <div class="eyebrow">Today</div>
+              <div id="today-sets" class="big">0 of 3 sets</div>
+            </div>
+            <div id="today-pips" class="pips" aria-hidden="true"></div>
+          </div>
+          <button id="btn-start-set" class="btn primary wide">Start set 1</button>
+          <p class="hint">A set is every exercise below, 10 holds of 5 seconds each. Prop your phone up so your whole face is in view.</p>
+        </div>
+
+        <h2 class="section-title">Exercises</h2>
+        <ul id="exercise-list" class="ex-list"></ul>
+
+        <div class="card rom-today" id="rom-today"></div>
+      </section>
+
+      <!-- Exercise session with camera -->
+      <section id="view-session" class="view" hidden>
+        <div class="session-head">
+          <div>
+            <div id="s-step" class="eyebrow"></div>
+            <h2 id="s-name"></h2>
+          </div>
+          <div class="reps"><span id="s-reps">0</span><span class="muted"> / <span id="s-reps-total">10</span></span></div>
+        </div>
+
+        <div class="stage" id="stage">
+          <video id="video" playsinline muted autoplay></video>
+          <canvas id="overlay"></canvas>
+          <div id="side-arrow" class="side-arrow" hidden></div>
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-bg" cx="60" cy="60" r="52" />
+              <circle id="ring-fg" class="ring-fg" cx="60" cy="60" r="52" />
+            </svg>
+            <div id="ring-text" class="ring-text"></div>
+          </div>
+          <div id="stage-msg" class="stage-msg">Loading…</div>
+        </div>
+
+        <p id="s-cue" class="cue"></p>
+        <div id="s-status" class="status" role="status" aria-live="polite"></div>
+
+        <div class="meter" aria-hidden="true">
+          <div id="meter-fill" class="meter-fill"></div>
+          <div class="meter-mark"></div>
+        </div>
+        <div class="meter-labels muted"><span>relaxed</span><span>detected</span></div>
+
+        <pre id="s-debug" class="debug" hidden></pre>
+
+        <div id="s-measure" class="measure" hidden>
+          <div><span class="muted">Now</span> <strong id="m-now">–</strong></div>
+          <div><span class="muted">This hold</span> <strong id="m-peak">–</strong></div>
+          <div><span class="muted">Best today</span> <strong id="m-best">–</strong></div>
+        </div>
+
+        <div class="row">
+          <button id="btn-rezero" class="btn" hidden>Re-zero jaw</button>
+          <button id="btn-skip" class="btn">Skip</button>
+          <button id="btn-end" class="btn danger">End</button>
+        </div>
+      </section>
+
+      <!-- Progress: calendar + range of motion -->
+      <section id="view-progress" class="view" hidden>
+        <div class="card">
+          <h2 class="card-title">Daily sets</h2>
+          <div id="streak" class="muted"></div>
+          <div class="heat-scroll"><div id="heatmap" class="heatmap"></div></div>
+          <div class="legend">
+            <span><i class="cell none"></i>None</span>
+            <span><i class="cell partial"></i>Some sets</span>
+            <span><i class="cell full"></i>All sets</span>
+          </div>
+          <div id="day-detail" class="day-detail"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Jaw opening (best hold each day, mm)</h2>
+          <div id="chart-open" class="chart"></div>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Side-to-side shift (best hold each day, mm)</h2>
+          <div id="chart-lateral" class="chart"></div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="view-settings" class="view" hidden>
+        <div class="card form">
+          <h2 class="card-title">Measurement</h2>
+          <label>Your pupil distance (mm)
+            <input id="set-ipd" type="number" inputmode="decimal" min="45" max="80" step="0.5" placeholder="auto" />
+          </label>
+          <p class="hint">Millimetres are worked out from the distance between your pupils. Leave blank to estimate it from your iris size (<span id="auto-ipd">not measured yet</span>), or enter the PD from a glasses prescription for better accuracy.</p>
+
+          <label>Ruler check for jaw opening</label>
+          <p class="hint">Optional. Do a Jaw open hold, then open the same amount and measure between your top and bottom front teeth with a ruler. Enter that here and the app scales its readings to match. Last hold the app measured: <strong id="last-open">–</strong>.</p>
+          <div class="row">
+            <input id="ruler-mm" type="number" inputmode="decimal" placeholder="ruler mm" />
+            <button id="btn-ruler" class="btn">Apply</button>
+            <button id="btn-ruler-reset" class="btn">Reset</button>
+          </div>
+          <p class="hint">Opening correction: <strong id="open-factor">1.00</strong>×</p>
+        </div>
+
+        <div class="card form">
+          <h2 class="card-title">Routine</h2>
+          <label>Hold time (seconds) <input id="set-hold" type="number" min="1" max="30" /></label>
+          <label>Reps per set <input id="set-reps" type="number" min="1" max="50" /></label>
+          <label>Sets per day <input id="set-sets" type="number" min="1" max="10" /></label>
+          <label>Detection sensitivity
+            <input id="set-sens" type="range" min="0.6" max="1.4" step="0.05" />
+          </label>
+          <p class="hint">Slide right if holds don't start easily, left if they start too easily.</p>
+          <label class="check"><input id="set-sound" type="checkbox" /> Sounds and vibration</label>
+        </div>
+
+        <div class="card form">
+          <h2 class="card-title">Your data</h2>
+          <p class="hint">Everything is stored only on this device, in this browser. Back it up now and then.</p>
+          <div class="row">
+            <button id="btn-export" class="btn">Export backup</button>
+            <label class="btn">Import backup<input id="file-import" type="file" accept="application/json,.json" hidden /></label>
+          </div>
+          <button id="btn-reset" class="btn danger">Erase all data</button>
+        </div>
+        <p class="hint center">Not a medical device. Follow your surgeon's instructions.</p>
+      </section>
+    </main>
+
+    <nav class="tabs" id="tabs">
+      <button data-view="home" class="active">Today</button>
+      <button data-view="progress">Progress</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
