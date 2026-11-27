@@ -58,6 +58,9 @@ jobs:
             xcrun simctl launch --terminate-running-process "$UDID" com.anthonytt.jawtracker -demo -tab $tab
             sleep 6
             xcrun simctl io "$UDID" screenshot "screenshots/tab-$tab.png"
+            # Small copy in the log so it can be checked without downloading artifacts.
+            sips -Z 700 -s format jpeg -s formatOptions 60 "screenshots/tab-$tab.png" --out "screenshots/small-$tab.jpg" >/dev/null
+            echo "SCREENSHOT-$tab $(base64 -i screenshots/small-$tab.jpg | tr -d '\n')"
           done
       - uses: actions/upload-artifact@v4
         with:
