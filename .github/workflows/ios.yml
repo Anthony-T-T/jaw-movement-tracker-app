@@ -39,6 +39,27 @@ jobs:
           status=0
           xcodebuild test -project JawTracker.xcodeproj -scheme JawTracker \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || status=$?
+            -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || status=$?
           grep -E "error:|Test Case .*(passed|failed)|Executed|\*\* " build.log || tail -100 build.log
           exit $status
+      - name: Build for a real iPhone (unsigned)
+        run: |
+          xcodebuild build -project JawTracker.xcodeproj -scheme JawTracker -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Screenshots
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          APP=$(find build/dd/Build/Products -name JawTracker.app -path '*iphonesimulator*' | head -1)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p screenshots
+          for tab in 0 1 2; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.anthonytt.jawtracker -demo -tab $tab
+            sleep 6
+            xcrun simctl io "$UDID" screenshot "screenshots/tab-$tab.png"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ios/screenshots
