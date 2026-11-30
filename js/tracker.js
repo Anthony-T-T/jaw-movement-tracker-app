@@ -162,8 +162,11 @@ export class Tracker {
       runningMode: 'VIDEO',
       numFaces: 1,
     });
+    // iPhone/iPad Safari's WebGL path is unreliable for MediaPipe, and the CPU
+    // path is fast enough there, so use it directly.
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     try {
-      this.landmarker = await FaceLandmarker.createFromOptions(fileset, opts('GPU'));
+      this.landmarker = await FaceLandmarker.createFromOptions(fileset, opts(ios ? 'CPU' : 'GPU'));
     } catch {
       this.landmarker = await FaceLandmarker.createFromOptions(fileset, opts('CPU'));
     }

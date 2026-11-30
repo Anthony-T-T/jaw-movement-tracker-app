@@ -363,8 +363,18 @@ function cue(kind) {
     navigator.vibrate?.(kind === 'broken' ? [80, 60, 80] : 60);
   } catch {}
 }
-// iOS needs audio unlocked by a tap.
-document.addEventListener('pointerdown', () => audio?.resume?.(), { passive: true });
+// iPhone Safari only allows sound from an audio context created or resumed
+// during a tap, so set it up on the first tap (e.g. the Start button).
+document.addEventListener(
+  'pointerdown',
+  () => {
+    try {
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume?.();
+    } catch {}
+  },
+  { passive: true }
+);
 
 /* ---------------- Progress ---------------- */
 
