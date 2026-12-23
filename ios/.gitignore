@@ -1,0 +1,4 @@
+JawTracker.xcodeproj/
+JawTracker/Info.plist
+build/
+*.xcresult

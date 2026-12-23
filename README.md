@@ -1,5 +1,7 @@
 # Jaw Tracker
 
+> **iPhone app:** the native App Store version is in [`ios/`](ios/README.md). The web version below still works in any phone browser.
+
 A phone web app that uses the front camera to coach jaw-surgery rehab exercises: it sees when you start each movement, times a 5-second hold, counts reps, keeps a GitHub-style calendar of your daily sets, and tracks your jaw opening and side-to-side range of motion in millimetres.
 
 Everything runs in the browser on your phone. No account, no server, and no video ever leaves the device.
