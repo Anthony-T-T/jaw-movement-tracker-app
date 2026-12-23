@@ -36,11 +36,38 @@ const unit = (a) => {
 const dist = (a, b) => len(sub(a, b));
 
 /**
+ * Head turn (yaw) and tilt (pitch) in degrees from MediaPipe's 4x4 face matrix
+ * (column-major). Only changes from your resting pose are used, so the sign and
+ * any constant offset don't matter.
+ */
+export function headPose(m) {
+  if (!m) return { yaw: 0, pitch: 0 };
+  const deg = 180 / Math.PI;
+  const s = Math.hypot(m[0], m[1], m[2]) || 1;
+  return { yaw: Math.asin(Math.max(-1, Math.min(1, -m[2] / s))) * deg, pitch: Math.atan2(m[6], m[10]) * deg };
+}
+
+/** True when the head is turned or tilted too far for any exercise to be judged. */
+export const poseTooFar = (r) => Math.abs(r.yaw) > 25 || r.pitch < -25 || r.pitch > 40;
+
+/**
+ * How far (degrees) the head may move from its resting pose while the jaw is
+ * being measured. A side shift is only a few mm, so it gets the tighter limit.
+ */
+export const POSE_LIMITS = { opening: { yaw: 12, pitch: 15 }, shift: { yaw: 6, pitch: 6 } };
+
+/** Opening the jaw also nudges the model's pitch by about this much per mm. */
+const PITCH_PER_OPEN_MM = 0.36;
+
+/** Hold a new pose, relaxed, for this long and it becomes the resting pose. */
+const REREST_MS = 2500;
+
+/**
  * Pure geometry: landmarks (normalised MediaPipe output) + blendshapes -> raw
  * measurements in "face units" (multiples of the distance between the pupils),
  * which don't change as you move closer to or further from the camera.
  */
-export function rawMetrics(landmarks, blendshapes, width, height) {
+export function rawMetrics(landmarks, blendshapes, width, height, matrix) {
   const P = (i) => {
     const p = landmarks[i];
     return [p.x * width, p.y * height, p.z * width];
@@ -77,6 +104,7 @@ export function rawMetrics(landmarks, blendshapes, width, height) {
   const avg = (...k) => k.reduce((a, n) => a + (b[n] || 0), 0) / k.length;
 
   return {
+    ...headPose(matrix),
     ipdPx: ipd,
     irisRatio: irisDiam / ipd, // iris diameter / pupil distance
     open,
@@ -119,22 +147,24 @@ export function visibleBox(videoW, videoH, boxW, boxH) {
   return { x0: (1 - fx) / 2, y0: (1 - fy) / 2, x1: (1 + fx) / 2, y1: (1 + fy) / 2 };
 }
 
+/** What is remembered about your resting position. */
+const REST_KEYS = ['open', 'lateral', 'lipGap', 'yaw', 'pitch'];
+
 /**
  * Keeps a running "at rest" baseline for jaw position (mouth closed, jaw
  * centred) and converts the raw numbers into mm.
  */
 export class Measurer {
   constructor() {
-    this.restOpen = null;
-    this.restLateral = null;
-    this.restFrames = 0;
     this.irisRatios = [];
+    this.reset();
   }
 
   /** Forget the resting position; it is re-learned from the next relaxed frames. */
   reset() {
-    this.restOpen = this.restLateral = null;
+    this.rest = null;
     this.restFrames = 0;
+    this.movedPose = null;
   }
 
   get calibrated() {
@@ -152,32 +182,70 @@ export class Measurer {
   /**
    * `freeze` stops the resting baseline from being updated (used while a hold
    * is in progress so a slow, steady shift isn't mistaken for "rest").
+   * `limits` is one of POSE_LIMITS; `offPose` in the result means the head has
+   * moved too far from its resting pose for the mm values to be trusted.
    */
-  update(r, { ipdMm, openFactor = 1, freeze = false, squashed = false }) {
+  update(r, { ipdMm, openFactor = 1, freeze = false, squashed = false, limits = POSE_LIMITS.opening, t = 0 }) {
     // Iris size sets the mm scale; skip squashed frames, where it is distorted.
     if (!squashed && this.irisRatios.length < 300) this.irisRatios.push(r.irisRatio);
 
-    let atRest = !freeze && r.jawOpen < 0.06 && r.lipGap < 0.05 && r.jawSide < 0.12 && r.pucker < 0.4;
+    const relaxed = !freeze && r.jawOpen < 0.06 && r.lipGap < 0.05 && r.jawSide < 0.12 && r.pucker < 0.4;
+    const offPose = this.#checkPose(r, { ipdMm, limits, relaxed, t });
+
+    let atRest = relaxed && !offPose && Math.abs(r.yaw) < 20;
     if (atRest && this.calibrated) {
       // Once we have a baseline, only nudge it with frames that are already close
       // to it (about 1.5 mm), so a held shift can never become the new "rest".
-      atRest = Math.abs(r.lateral - this.restLateral) < 0.024 && Math.abs(r.open - this.restOpen) < 0.03;
+      atRest = Math.abs(r.lateral - this.rest.lateral) < 0.024 && Math.abs(r.open - this.rest.open) < 0.03;
     }
     if (atRest) {
       const a = this.restFrames < 15 ? 0.3 : 0.03;
-      this.restOpen = this.restOpen == null ? r.open : this.restOpen + a * (r.open - this.restOpen);
-      this.restLateral = this.restLateral == null ? r.lateral : this.restLateral + a * (r.lateral - this.restLateral);
+      this.rest ??= Object.fromEntries(REST_KEYS.map((k) => [k, r[k]]));
+      for (const k of REST_KEYS) this.rest[k] += a * (r[k] - this.rest[k]);
       this.restFrames++;
     }
-    const ok = this.calibrated;
-    return {
+
+    const out = {
       ...r,
+      offPose,
       lipsClosed: r.lipGap < 0.06 && r.jawOpen < 0.2,
       lipsApart: r.lipGap >= 0.06,
-      openMm: ok ? Math.max(0, (r.open - this.restOpen) * ipdMm * openFactor) : null,
-      // Positive = chin moved toward your left.
-      shiftMm: ok ? (r.lateral - this.restLateral) * ipdMm : null,
+      openMm: null,
+      shiftMm: null,
     };
+    if (this.calibrated) {
+      out.openMm = this.#opening(r, ipdMm) * openFactor;
+      // Positive = chin moved toward your left.
+      out.shiftMm = (r.lateral - this.rest.lateral) * ipdMm;
+    }
+    return out;
+  }
+
+  /**
+   * Jaw opening in mm: the chin's drop from rest, but never much more than the
+   * gap that opened between the lips. Tilting the head or lowering the camera
+   * moves the chin in the picture without parting the lips.
+   */
+  #opening(r, ipdMm) {
+    const drop = (r.open - this.rest.open) * ipdMm;
+    const gap = (r.lipGap - this.rest.lipGap) * ipdMm;
+    return Math.max(0, Math.min(drop, gap * 1.3));
+  }
+
+  #checkPose(r, { ipdMm, limits, relaxed, t }) {
+    if (!this.calibrated) return false;
+    const pitch = r.pitch + PITCH_PER_OPEN_MM * this.#opening(r, ipdMm);
+    const off = Math.abs(r.yaw - this.rest.yaw) > limits.yaw || Math.abs(pitch - this.rest.pitch) > limits.pitch;
+    // If you have settled into a new position (moved the phone, sat back), start
+    // over from there instead of asking you to find the old one.
+    const m = this.movedPose;
+    if (!off || !relaxed) this.movedPose = null;
+    else if (!m || Math.abs(r.yaw - m.yaw) > 3 || Math.abs(r.pitch - m.pitch) > 3) this.movedPose = { yaw: r.yaw, pitch: r.pitch, t };
+    else if (t - m.t > REREST_MS) {
+      this.reset();
+      return false;
+    }
+    return off;
   }
 }
 
@@ -209,6 +277,7 @@ export class Tracker {
     const opts = (delegate) => ({
       baseOptions: { modelAssetPath: VENDOR + 'face_landmarker.task', delegate },
       outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: true,
       runningMode: 'VIDEO',
       numFaces: 1,
     });
@@ -262,7 +331,7 @@ export class Tracker {
     if (!lm) return null;
     return {
       landmarks: lm,
-      raw: rawMetrics(lm, res.faceBlendshapes?.[0]?.categories, v.videoWidth, v.videoHeight),
+      raw: rawMetrics(lm, res.faceBlendshapes?.[0]?.categories, v.videoWidth, v.videoHeight, res.facialTransformationMatrixes?.[0]?.data),
     };
   }
 }

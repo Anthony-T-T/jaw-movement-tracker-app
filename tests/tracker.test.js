@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { faceInView, visibleBox } from '../js/tracker.js';
+import { faceInView, visibleBox, Measurer, POSE_LIMITS } from '../js/tracker.js';
 
 const face = (dx = 0, dy = 0) => Array.from({ length: 478 }, () => ({ x: 0.5 + dx, y: 0.5 + dy, z: 0 }));
 
@@ -19,4 +19,42 @@ test('points hidden by the on-screen crop count as off screen', () => {
   assert.ok(Math.abs(box.y0 - 0.125) < 1e-9 && Math.abs(box.y1 - 0.875) < 1e-9);
   assert.equal(faceInView(face(0, 0.4), box), false);
   assert.equal(faceInView(face(0, 0.3), box), true);
+});
+
+// A relaxed face in the units rawMetrics returns (multiples of pupil distance).
+const REST = { open: 1, lateral: 0, upperLip: 0, lipGap: 0, yaw: 5, pitch: 10, jawOpen: 0, jawSide: 0, pucker: 0, irisRatio: 0.186 };
+const mm = (v) => v / 63;
+function settled(limits) {
+  const m = new Measurer();
+  for (let i = 0; i < 40; i++) m.update(REST, { ipdMm: 63, limits, t: i * 33 });
+  return (change, opts = {}) => {
+    let out;
+    for (let i = 0; i < 30; i++) out = m.update({ ...REST, ...change }, { ipdMm: 63, limits, freeze: true, t: 2000 + i * 33, ...opts });
+    return out;
+  };
+}
+
+test('camera angle alone does not read as an open jaw', () => {
+  const at = settled(POSE_LIMITS.opening);
+  assert.equal(at({ open: 1 + mm(12) }).openMm, 0); // chin lower in the picture, lips still shut
+  assert.ok(Math.abs(at({ open: 1 + mm(20), lipGap: mm(20) }).openMm - 20) < 0.01);
+});
+
+test('turning or tilting the head away from rest is flagged', () => {
+  const at = settled(POSE_LIMITS.shift);
+  assert.equal(at({}).offPose, false);
+  assert.equal(at({ yaw: 15 }).offPose, true);
+  assert.equal(at({ pitch: 0 }).offPose, true);
+});
+
+test('settling into a new position re-learns rest instead of blocking forever', () => {
+  const m = new Measurer();
+  let t = 0;
+  for (; t < 1500; t += 33) m.update(REST, { ipdMm: 63, limits: POSE_LIMITS.shift, t });
+  const moved = { ...REST, yaw: 15 };
+  assert.equal(m.update(moved, { ipdMm: 63, limits: POSE_LIMITS.shift, t }).offPose, true);
+  let out;
+  for (const end = t + 4000; t < end; t += 33) out = m.update(moved, { ipdMm: 63, limits: POSE_LIMITS.shift, t });
+  assert.equal(out.offPose, false);
+  assert.equal(m.calibrated, true);
 });

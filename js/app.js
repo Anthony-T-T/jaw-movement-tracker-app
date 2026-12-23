@@ -1,6 +1,6 @@
 import { EXERCISES, RepCounter, byId } from './exercises.js';
 import { Store, dayKey } from './store.js';
-import { Tracker, Measurer, OPEN_SQUASH, faceInView, visibleBox } from './tracker.js';
+import { Tracker, Measurer, OPEN_SQUASH, POSE_LIMITS, faceInView, visibleBox, poseTooFar } from './tracker.js';
 import { renderHeatmap, renderLineChart, prettyDate } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -183,6 +183,8 @@ function loop(now) {
       openFactor: store.settings.openFactor,
       freeze: c.state !== 'ready',
       squashed: tracker.squash !== 1,
+      limits: ex.sides ? POSE_LIMITS.shift : POSE_LIMITS.opening,
+      t: now,
     });
     const auto = measurer.autoIpdMm;
     if (auto && !store.settings.autoIpdMm) store.setSetting('autoIpdMm', Math.round(auto * 10) / 10);
@@ -191,10 +193,14 @@ function loop(now) {
 
   // Measured exercises need a resting position first.
   const needsRest = ex.measure && !measurer.calibrated;
-  const scores = metrics && !needsRest ? ex.score(metrics) : metrics ? (ex.sides ? { left: 0, right: 0 } : 0) : null;
+  // Head turned or tilted: nothing counts until you face the camera again.
+  const badPose = !!metrics && (poseTooFar(metrics) || (!!ex.measure && metrics.offPose));
+  const scores =
+    !metrics || badPose ? null : needsRest ? (ex.sides ? { left: 0, right: 0 } : 0) : ex.score(metrics);
 
   // Live measurement readout.
-  if (ex.measure && metrics) {
+  if (ex.measure && metrics && badPose) $('m-now').textContent = '–';
+  else if (ex.measure && metrics) {
     const v = ex.id === 'jawOpen' ? metrics.openMm : metrics.shiftMm;
     $('m-now').textContent =
       v == null ? '–' : ex.id === 'jawOpen' ? fmtMm(v) : `${Math.abs(v).toFixed(1)} mm ${v > 0.5 ? 'L' : v < -0.5 ? 'R' : ''}`;
@@ -248,8 +254,10 @@ function loop(now) {
   if (!inView) {
     setRing(0, '');
     status = 'Move so your whole face is in view.';
-  }
-  else if (needsRest) status = 'Relax with your teeth together for a moment…';
+  } else if (badPose) {
+    setRing(0, '');
+    status = ex.measure ? 'Keep your head still, facing the camera.' : 'Turn to face the camera.';
+  } else if (needsRest) status = 'Relax with your teeth together for a moment…';
   else if (c.state === 'holding') {
     const left = Math.max(0, holdSec - (now - c.holdStart) / 1000);
     setRing(c.progress(now), Math.ceil(left).toString());
@@ -276,7 +284,8 @@ function loop(now) {
     $('s-debug').textContent =
       `state ${c.state} side ${side ?? '-'} score ${r(s)} (start ${r(c.start)} stop ${r(c.stop)})\n` +
       `smile ${r(metrics.smile)} pucker ${r(metrics.pucker)} jawOpen ${r(metrics.jawOpen)} teeth ${r(metrics.teethShow)}\n` +
-      `lipGap ${r(metrics.lipGap)} openMm ${r(metrics.openMm)} shiftMm ${r(metrics.shiftMm)} ipd ${store.ipdMm} rest ${measurer.calibrated}`;
+      `lipGap ${r(metrics.lipGap)} openMm ${r(metrics.openMm)} shiftMm ${r(metrics.shiftMm)} ipd ${store.ipdMm} rest ${measurer.calibrated}\n` +
+      `yaw ${r(metrics.yaw)} pitch ${r(metrics.pitch)} offPose ${metrics.offPose}`;
   }
 }
 
