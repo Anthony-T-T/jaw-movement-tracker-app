@@ -20,7 +20,7 @@ Hold time, reps per set and sets per day can be changed in Settings.
 ## How it works
 
 1. Tap **Start set** for a guided run through every exercise, or tap one exercise to do just that one.
-2. Prop the phone up so your whole face is in view. For the jaw exercises, rest with your teeth together for a second first so the app learns your resting position.
+2. Prop the phone up so your whole face is in view. For the jaw exercises, rest with your teeth together for a second first so the app learns your resting position. Your lips don't have to meet and your jaw doesn't have to sit in the middle; just keep still. **Re-zero jaw** learns it again.
 3. Start the movement. Once it is detected the ring starts counting down 5 seconds. Keep holding until it beeps.
 4. Relax. The next rep only starts after you've let go and started the movement again. If you let go early the hold doesn't count (short wobbles under half a second are forgiven).
 

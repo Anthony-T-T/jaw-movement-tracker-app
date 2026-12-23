@@ -55,7 +55,7 @@ test('settling into a new position re-learns rest instead of blocking forever', 
   const moved = { ...REST, yaw: 15 };
   assert.equal(m.update(moved, { ipdMm: 63, limits: POSE_LIMITS.shift, t }).offPose, true);
   let out;
-  for (const end = t + 4000; t < end; t += 33) out = m.update(moved, { ipdMm: 63, limits: POSE_LIMITS.shift, t });
+  for (const end = t + 8000; t < end; t += 33) out = m.update(moved, { ipdMm: 63, limits: POSE_LIMITS.shift, t });
   assert.equal(out.offPose, false);
   assert.equal(m.calibrated, true);
 });
@@ -89,4 +89,37 @@ test('small movements early in recovery are enough to start a hold', () => {
   assert.ok(start('showTeeth', teeth) >= need('showTeeth'));
   const relaxed = settled(POSE_LIMITS.opening)({ teethShow: 0 });
   assert.equal(start('showTeeth', relaxed), 0);
+});
+
+test('rest is learned when the lips do not meet or the jaw sits to one side', () => {
+  const uneven = { ...REST, lipGap: 0.1, jawOpen: 0.1, jawSide: 0.2, lateral: mm(2) };
+  const m = new Measurer();
+  const opts = { ipdMm: 63, limits: POSE_LIMITS.shift };
+  let out;
+  let t = 0;
+  for (; t < 1500; t += 80) out = m.update(uneven, { ...opts, t });
+  assert.equal(m.calibrated, true);
+  assert.equal(out.shiftScore, 0);
+  for (; t < 3500; t += 80) out = m.update({ ...uneven, lateral: mm(5) }, { ...opts, t });
+  assert.ok(out.shiftScore > 3);
+});
+
+test('rest is learned within a few seconds even if you keep moving, but never from a wide-open mouth', () => {
+  const run = (frame) => {
+    const m = new Measurer();
+    for (let t = 0; t < 7000; t += 80) m.update(frame(t), { ipdMm: 63, t });
+    return m.calibrated;
+  };
+  assert.equal(run((t) => ({ ...REST, lipGap: 0.1, lateral: Math.sin(t / 200) * 0.05 })), true);
+  assert.equal(run(() => ({ ...REST, lipGap: 0.6, open: 1.5, jawOpen: 0.6 })), false);
+});
+
+test('rest learned with the mouth partly open is corrected once it closes', () => {
+  const m = new Measurer();
+  let t = 0;
+  for (; t < 2000; t += 80) m.update({ ...REST, open: 1 + mm(12), lipGap: mm(12), jawOpen: 0.1 }, { ipdMm: 63, t });
+  assert.equal(m.calibrated, true);
+  for (; t < 5000; t += 80) m.update(REST, { ipdMm: 63, t });
+  const out = m.update({ ...REST, open: 1 + mm(20), lipGap: mm(20) }, { ipdMm: 63, t, freeze: true });
+  assert.ok(Math.abs(out.openMm - 20) < 0.5);
 });

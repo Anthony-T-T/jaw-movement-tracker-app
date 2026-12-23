@@ -78,8 +78,24 @@ const DETECT = { lip: 1.1, follow: 0.25 };
  */
 const POSE_DOUBT = { yaw: 1, pitch: 0.8, wobble: 1.5 };
 
-/** Hold a new pose, relaxed, for this long and it becomes the resting pose. */
-const REREST_MS = 2500;
+/**
+ * Hold a new pose, relaxed, for this long and it becomes the resting pose. Longer
+ * than a hold, so trying a side shift with the head turned isn't taken for rest.
+ */
+const REREST_MS = 6000;
+
+/**
+ * Not every relaxed face looks relaxed to the model: lips may not quite meet and
+ * the jaw may sit to one side, above all after surgery. So if the usual limits
+ * aren't met, a mouth kept still for STILL_MS becomes the resting position, and
+ * after GIVE_UP_MS the latest position does, still or not, so nobody gets stuck.
+ */
+const STILL_MS = 1000;
+const GIVE_UP_MS = 5000;
+/** Most movement (face units; degrees for the head) that still counts as still. */
+const STILL = { open: 0.04, lateral: 0.03, lipGap: 0.04, yaw: 4, pitch: 5 };
+/** A mouth open this far (about 20 mm) is never taken as rest. */
+const REST_MAX_GAP = 0.32;
 
 /**
  * Pure geometry: landmarks (normalised MediaPipe output) + blendshapes -> raw
@@ -169,7 +185,9 @@ export function visibleBox(videoW, videoH, boxW, boxH) {
 }
 
 /** What is remembered about your resting position. */
-const REST_KEYS = ['open', 'lateral', 'upperLip', 'lipGap', 'yaw', 'pitch'];
+const REST_KEYS = ['open', 'lateral', 'upperLip', 'lipGap', 'yaw', 'pitch', 'jawOpen', 'jawSide', 'pucker'];
+
+const median = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
 
 /**
  * Keeps a running "at rest" baseline for jaw position (mouth closed, jaw
@@ -187,6 +205,9 @@ export class Measurer {
     this.restFrames = 0;
     this.movedPose = null;
     this.smooth = null;
+    this.recent = [];
+    this.learningSince = null;
+    this.closedFrames = 0;
   }
 
   get calibrated() {
@@ -211,7 +232,20 @@ export class Measurer {
     // Iris size sets the mm scale; skip squashed frames, where it is distorted.
     if (!squashed && this.irisRatios.length < 300) this.irisRatios.push(r.irisRatio);
 
-    const relaxed = !freeze && r.jawOpen < 0.06 && r.lipGap < 0.05 && r.jawSide < 0.12 && r.pucker < 0.4;
+    // Rest was learned with the mouth partly open and it has since closed: start over.
+    const closed = this.calibrated && !freeze && r.lipGap < this.rest.lipGap - 0.04 && r.open < this.rest.open - 0.02;
+    this.closedFrames = closed ? this.closedFrames + 1 : 0;
+    if (this.closedFrames >= 6) this.reset();
+
+    if (!this.calibrated && !freeze) this.#settle(r, t);
+    // Relaxed by the usual limits, or no further from them than your own rest is.
+    const own = this.calibrated ? this.rest : { jawOpen: 0, lipGap: 0, jawSide: 0, pucker: 0 };
+    const relaxed =
+      !freeze &&
+      r.jawOpen < Math.max(0.06, own.jawOpen + 0.04) &&
+      r.lipGap < Math.max(0.05, own.lipGap + 0.03) &&
+      r.jawSide < Math.max(0.12, own.jawSide + 0.06) &&
+      r.pucker < Math.max(0.4, own.pucker + 0.1);
     const offPose = this.#checkPose(r, { ipdMm, limits, relaxed, t });
 
     let atRest = relaxed && !offPose && Math.abs(r.yaw) < 20;
@@ -248,6 +282,21 @@ export class Measurer {
       out.shiftScore = shift.score;
     }
     return out;
+  }
+
+  /** Learn rest from a steady mouth when the usual "relaxed" limits aren't met. */
+  #settle(r, t) {
+    this.learningSince ??= t;
+    this.recent.push({ r, t });
+    while (this.recent[0].t < t - STILL_MS) this.recent.shift();
+    if (t - this.learningSince < STILL_MS || this.recent.length < 4) return;
+    const values = (k) => this.recent.map((f) => f.r[k]);
+    if (median(values('lipGap')) > REST_MAX_GAP || Math.abs(median(values('yaw'))) > 25) return;
+    const still = Object.entries(STILL).every(([k, most]) => Math.max(...values(k)) - Math.min(...values(k)) < most);
+    if (!still && t - this.learningSince < GIVE_UP_MS) return;
+    this.rest = Object.fromEntries(REST_KEYS.map((k) => [k, median(values(k))]));
+    this.restFrames = 15;
+    this.recent = [];
   }
 
   /**
