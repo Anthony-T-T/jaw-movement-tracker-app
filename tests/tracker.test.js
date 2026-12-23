@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { faceInView, visibleBox, Measurer, POSE_LIMITS } from '../js/tracker.js';
+import { EXERCISES } from '../js/exercises.js';
 
 const face = (dx = 0, dy = 0) => Array.from({ length: 478 }, () => ({ x: 0.5 + dx, y: 0.5 + dy, z: 0 }));
 
@@ -75,4 +76,17 @@ test('a small head turn is not a jaw shift', () => {
   const out = at({ yaw: 8, lateral: -mm(1.5) });
   assert.equal(out.offPose, false);
   assert.ok(Math.abs(out.shiftScore) < 1);
+});
+
+test('small movements early in recovery are enough to start a hold', () => {
+  const start = (id, m) => EXERCISES.find((e) => e.id === id).score(m);
+  const need = (id) => EXERCISES.find((e) => e.id === id).start;
+  const open = settled(POSE_LIMITS.opening)({ open: 1 + mm(4), lipGap: mm(4) });
+  assert.ok(start('jawOpen', open) >= need('jawOpen'));
+  const shift = settled(POSE_LIMITS.shift)({ upperLip: mm(0.5), lateral: mm(1.5) });
+  assert.ok(start('lateral', shift).left >= need('lateral'));
+  const teeth = settled(POSE_LIMITS.opening)({ lipGap: mm(4), teethShow: 0.02 });
+  assert.ok(start('showTeeth', teeth) >= need('showTeeth'));
+  const relaxed = settled(POSE_LIMITS.opening)({ teethShow: 0 });
+  assert.equal(start('showTeeth', relaxed), 0);
 });

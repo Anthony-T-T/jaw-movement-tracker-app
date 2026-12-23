@@ -28,9 +28,11 @@ export const EXERCISES = [
     name: 'Show teeth',
     cue: 'Pull your lips back and show as much of your teeth as you can.',
     unit: '',
-    start: 0.35,
-    stop: 0.2,
-    score: (m) => m.teethShow,
+    // Either the model's teeth score, or lips parted by about 3.5 mm with the jaw
+    // not wide open, because the model ignores small lip movements.
+    start: 0.16,
+    stop: 0.09,
+    score: (m) => Math.max(m.teethShow, m.jawOpen < 0.25 ? m.lipPart * 3 : 0),
   },
   {
     id: 'pucker',
@@ -48,8 +50,8 @@ export const EXERCISES = [
     unit: 'mm',
     // Scored on the measured opening (mm from rest), because the frame is
     // squashed for this exercise and the model's jawOpen value reads low then.
-    start: 10,
-    stop: 5,
+    start: 3,
+    stop: 1.5,
     squash: true,
     score: (m) => (m.openMm == null ? 0 : m.openMm),
     measure: (m) => m.openMm,
@@ -60,8 +62,8 @@ export const EXERCISES = [
     cue: 'Slide your lower jaw to the left and hold, then to the right and hold.',
     unit: 'mm',
     // Scored in mm of sideways jaw movement, after lip and head movement are removed.
-    start: 3,
-    stop: 1.5,
+    start: 2.3,
+    stop: 1.2,
     sides: ['left', 'right'],
     score: (m) => ({ left: m.shiftScore, right: -m.shiftScore }),
     measure: (m) => (m.shiftMm == null ? null : Math.abs(m.shiftMm)),

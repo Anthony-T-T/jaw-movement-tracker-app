@@ -231,6 +231,8 @@ export class Measurer {
     const out = {
       ...r,
       offPose,
+      // Lips parted compared with rest, for people whose lips don't quite meet.
+      lipPart: Math.max(0, r.lipGap - (this.rest?.lipGap ?? 0)),
       lipsClosed: r.lipGap < 0.06 && r.jawOpen < 0.2,
       lipsApart: r.lipGap >= 0.06,
       openMm: null,
