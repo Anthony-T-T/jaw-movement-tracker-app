@@ -34,6 +34,22 @@ export class DriftMeter {
     this.path = [];
   }
 
+  /**
+   * How long (ms) to wait before the next drift frame, so the second model only
+   * works when there is something to see: often while the jaw is moving down,
+   * seldom while it is held still or closed.
+   */
+  gapMs(openMm, holdingMs = 0) {
+    if (!this.ready) return 0;
+    if (openMm == null || openMm < MIN_OPEN_MM) return 2000;
+    return holdingMs > 1500 ? 700 : 150;
+  }
+
+  /** The jaw closed again: the next opening is a new path. */
+  closed(openMm) {
+    if (openMm != null && openMm < MIN_OPEN_MM) this.clearPath();
+  }
+
   get ready() {
     return this.restFrames >= 5;
   }

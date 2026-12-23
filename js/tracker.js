@@ -309,11 +309,21 @@ export class Measurer {
  */
 export const OPEN_SQUASH = 0.6;
 
+/**
+ * Time between tracked frames, in ms. Running the model on every camera frame
+ * makes a phone hot; about 12 times a second is plenty for a 5-second hold.
+ * On a slower phone the gap grows so the model rests at least half of the time.
+ */
+const FRAME_GAP_MS = 80;
+const MAX_FRAME_GAP_MS = 160;
+export const frameGap = (costMs) => Math.min(MAX_FRAME_GAP_MS, Math.max(FRAME_GAP_MS, costMs * 2));
+
 export class Tracker {
   constructor(video) {
     this.video = video;
     this.landmarker = null;
     this.lastTime = -1;
+    this.nextAt = 0; // earliest time for the next tracked frame
     /** Vertical scale applied to frames before detection (1 = none). */
     this.squash = 1;
     this.canvas = document.createElement('canvas');
@@ -379,10 +389,10 @@ export class Tracker {
     this.video.srcObject = null;
   }
 
-  /** Returns {landmarks, raw} for the newest video frame, null if no face, undefined if no new frame. */
+  /** Returns {landmarks, raw} for the newest video frame, null if no face, undefined if it isn't time for one yet. */
   detect(now) {
     const v = this.video;
-    if (!this.landmarker || v.readyState < 2 || v.currentTime === this.lastTime) return undefined;
+    if (!this.landmarker || v.readyState < 2 || v.currentTime === this.lastTime || now < this.nextAt) return undefined;
     this.lastTime = v.currentTime;
     let src = v;
     if (this.squash !== 1) {
@@ -398,7 +408,9 @@ export class Tracker {
       c.getContext('2d').drawImage(v, 0, 0, w, h);
       src = c;
     }
+    const began = performance.now();
     const res = this.landmarker.detectForVideo(src, now);
+    this.nextAt = now + frameGap(performance.now() - began) - 8; // 8 ms: half a screen refresh
     const lm = res.faceLandmarks?.[0];
     if (!lm) return null;
     return {

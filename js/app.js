@@ -130,7 +130,7 @@ function beginExercise() {
   measurer.reset();
   drift.reset();
   session.drift = id === 'jawOpen' && st.trackDrift;
-  session.frame = 0;
+  session.driftAt = 0;
   if (session.drift) tracker.loadDrift();
   $('s-drift').hidden = !session.drift;
   $('s-drift').textContent = 'Sideways drift shows here after each opening.';
@@ -197,10 +197,17 @@ function loop(now) {
     const auto = measurer.autoIpdMm;
     if (auto && !store.settings.autoIpdMm) store.setSetting('autoIpdMm', Math.round(auto * 10) / 10);
   }
-  // Sideways drift while opening. Every third frame is enough, and keeps slower phones smooth.
-  if (session.drift && metrics && !metrics.offPose && (!drift.ready || session.frame++ % 3 === 0)) {
-    const raw = tracker.detectDrift(now);
-    if (raw) drift.update(raw, { openMm: metrics.openMm, ipdMm: store.ipdMm, resting: metrics.resting });
+  // Sideways drift while opening, on as few frames as it needs (see gapMs).
+  if (session.drift && metrics && !metrics.offPose && c.state !== 'release') {
+    drift.closed(metrics.openMm);
+    const gap = drift.gapMs(metrics.openMm, c.state === 'holding' ? now - c.holdStart : 0);
+    if (now - session.driftAt >= gap) {
+      const raw = tracker.detectDrift(now);
+      if (raw) {
+        session.driftAt = now;
+        drift.update(raw, { openMm: metrics.openMm, ipdMm: store.ipdMm, resting: metrics.resting });
+      }
+    }
   }
   drawOverlay(det?.landmarks);
 

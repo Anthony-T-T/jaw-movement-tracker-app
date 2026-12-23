@@ -40,3 +40,11 @@ test('drift is saved per day, and days from before it existed still load', () =>
   s.addDrift({ left: 1, right: 0, end: 0.5 }, '2026-12-02');
   assert.equal(driftDayText(new Store(mem).summary('2026-12-02').drift), 'Drifted to your left in 1 of 2 openings');
 });
+
+test('the second model rests while the jaw is closed or held still', () => {
+  const m = run(hold(0));
+  assert.ok(m.gapMs(0) >= 1000);
+  assert.ok(m.gapMs(20) <= 200); // opening: look often
+  assert.ok(m.gapMs(20, 3000) >= 500);
+  assert.equal(new DriftMeter().gapMs(0), 0); // still learning rest
+});
