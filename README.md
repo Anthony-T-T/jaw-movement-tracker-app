@@ -24,6 +24,8 @@ Hold time, reps per set and sets per day can be changed in Settings.
 3. Start the movement. Once it is detected the ring starts counting down 5 seconds. Keep holding until it beeps.
 4. Relax. The next rep only starts after you've let go and started the movement again. If you let go early the hold doesn't count (short wobbles under half a second are forgiven).
 
+A hold only counts while your whole face is on screen and your head stays facing the camera. The app pauses and tells you when part of your face is cut off, or when you turn or tilt your head during a jaw exercise. Holds start from small movements (roughly 5–7 mm of opening, 2–3 mm of side shift, lips parted about 3.5 mm for show teeth), so they work early in recovery.
+
 The bar under the camera shows how strongly the movement is detected, and the tick mark is where a hold starts. If holds don't start easily (or start too easily), adjust **Detection sensitivity** in Settings. Adding `#debug` to the URL shows the raw numbers.
 
 ### The calendar
@@ -40,7 +42,8 @@ The app uses [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/so
 
 - **Scale.** By default your pupil distance is estimated from the size of your iris (the human iris is about 11.7 mm across, ±0.5 mm). For better accuracy, enter your PD from a glasses prescription in Settings.
 - **Jaw opening** is how far your chin drops from its resting position. The chin moves a bit further than your front teeth, so this can read a few mm higher than a ruler between the teeth. Use the **ruler check** in Settings to scale it to match a real measurement.
-- **Side shift** is how far your chin moves sideways from its resting position, measured along the line between your eyes so it isn't fooled by small head tilts.
+  Chin movement without the lips parting is ignored, so camera angle isn't mistaken for opening.
+- **Side shift** is how far your chin moves sideways from its resting position, measured along the line between your eyes, with the movement caused by your lips or a small head turn taken out. Shifts of about 2 mm are close to the smallest movement the camera can tell apart from noise, so an occasional miss or false hold is still possible there.
 
 Expect roughly ±2–3 mm on any single reading. The trend over days and weeks is much more reliable than any one number, so face the camera the same way each time, in decent light, without turning your head. This is not a medical device, so use your surgeon's measurements as the reference.
 
@@ -65,7 +68,7 @@ No build step. Serve the folder over HTTP (the camera needs `localhost` or HTTPS
 
 ```sh
 npm start        # http://localhost:8080
-npm test         # rep counter and progress tests
+npm test         # rep counter, progress and tracking tests
 ```
 
 - `js/exercises.js`: exercise definitions and the hold/rep state machine
