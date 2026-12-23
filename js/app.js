@@ -1,6 +1,6 @@
 import { EXERCISES, RepCounter, byId } from './exercises.js';
 import { Store, dayKey } from './store.js';
-import { Tracker, Measurer, OPEN_SQUASH } from './tracker.js';
+import { Tracker, Measurer, OPEN_SQUASH, faceInView, visibleBox } from './tracker.js';
 import { renderHeatmap, renderLineChart, prettyDate } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -171,8 +171,13 @@ function loop(now) {
   const ex = session.ex;
   const c = session.counter;
 
+  // Frames with part of the face off screen are ignored: they can't start or
+  // continue a hold, and don't affect the resting position.
+  const v = $('video');
+  const inView = !!det && faceInView(det.landmarks, visibleBox(v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight));
+
   let metrics = null;
-  if (det) {
+  if (inView) {
     metrics = measurer.update(det.raw, {
       ipdMm: store.ipdMm,
       openFactor: store.settings.openFactor,
@@ -240,7 +245,10 @@ function loop(now) {
 
   const holdSec = store.settings.holdSec;
   let status;
-  if (!det) status = 'Move so your whole face is in view.';
+  if (!inView) {
+    setRing(0, '');
+    status = 'Move so your whole face is in view.';
+  }
   else if (needsRest) status = 'Relax with your teeth together for a moment…';
   else if (c.state === 'holding') {
     const left = Math.max(0, holdSec - (now - c.holdStart) / 1000);
@@ -261,7 +269,7 @@ function loop(now) {
     $('s-status').textContent = status;
     session.lastStatus = status;
   }
-  $('stage-msg').textContent = det ? '' : 'No face detected';
+  $('stage-msg').textContent = !det ? 'No face detected' : inView ? '' : 'Part of your face is off screen';
   if (DEBUG && metrics) {
     const r = (v) => (v == null ? '–' : v.toFixed(3));
     $('s-debug').hidden = false;

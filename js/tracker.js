@@ -91,6 +91,34 @@ export function rawMetrics(landmarks, blendshapes, width, height) {
   };
 }
 
+// Points that must all be on screen for a frame to count: brow, both sides of
+// the face, eyes, nose, mouth corners, lips, jaw corners and chin. The model
+// guesses positions for parts of the face it can't see, so those are not to be
+// trusted. The top of the forehead may be cut off; nothing is measured there.
+const MUST_SEE = [9, 234, 454, 33, 263, 468, 473, 1, 61, 291, 0, 17, 172, 397, 148, 377, 152];
+
+/**
+ * True when every needed face point is inside the part of the frame you can see.
+ * `box` is that part as fractions of the frame (the video is cropped to fit the
+ * screen); `margin` keeps points off the very edge, where the model squeezes a
+ * cut-off face to fit.
+ */
+export function faceInView(landmarks, box = { x0: 0, y0: 0, x1: 1, y1: 1 }, margin = 0.015) {
+  return MUST_SEE.every((i) => {
+    const p = landmarks[i];
+    return p.x > box.x0 + margin && p.x < box.x1 - margin && p.y > box.y0 + margin && p.y < box.y1 - margin;
+  });
+}
+
+/** The part of a video frame left visible by `object-fit: cover`. */
+export function visibleBox(videoW, videoH, boxW, boxH) {
+  if (!videoW || !videoH || !boxW || !boxH) return { x0: 0, y0: 0, x1: 1, y1: 1 };
+  const scale = Math.max(boxW / videoW, boxH / videoH);
+  const fx = boxW / (videoW * scale);
+  const fy = boxH / (videoH * scale);
+  return { x0: (1 - fx) / 2, y0: (1 - fy) / 2, x1: (1 + fx) / 2, y1: (1 + fy) / 2 };
+}
+
 /**
  * Keeps a running "at rest" baseline for jaw position (mouth closed, jaw
  * centred) and converts the raw numbers into mm.
