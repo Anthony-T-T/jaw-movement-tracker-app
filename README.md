@@ -45,6 +45,8 @@ The app uses [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/so
   Chin movement without the lips parting is ignored, so camera angle isn't mistaken for opening.
 - **Side shift** is how far your chin moves sideways from its resting position, measured along the line between your eyes, with the movement caused by your lips or a small head turn taken out. Shifts of about 2 mm are close to the smallest movement the camera can tell apart from noise, so an occasional miss or false hold is still possible there.
 
+- **Sideways drift while opening** is how far your chin moves to each side on the way down. It is noted after every jaw-open hold and charted under Progress. In test photos a straight opening read up to about 4 mm off, so anything under 5 mm is reported as no clear drift. It follows the jaw's path; it can't see how your teeth meet.
+
 Expect roughly ±2–3 mm on any single reading. The trend over days and weeks is much more reliable than any one number, so face the camera the same way each time, in decent light, without turning your head. This is not a medical device, so use your surgeon's measurements as the reference.
 
 ## Install on your phone
@@ -73,6 +75,7 @@ npm test         # rep counter, progress and tracking tests
 
 - `js/exercises.js`: exercise definitions and the hold/rep state machine
 - `js/tracker.js`: camera, face tracking, and the mm measurements
+- `js/drift.js`: sideways drift of the jaw while it opens
 - `js/store.js`: settings and daily progress (localStorage)
 - `js/charts.js`: calendar and range-of-motion charts
 - `js/app.js`: screens and wiring

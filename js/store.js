@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = {
   holdSec: 5,
   reps: 10,
   setsPerDay: 3,
+  trackDrift: true, // note sideways drift while the jaw opens
   sound: true,
 };
 
@@ -24,7 +25,7 @@ export function dayKey(d = new Date()) {
 export function emptyDay() {
   const ex = {};
   for (const id of EXERCISE_IDS) ex[id] = { reps: 0 };
-  return { ex, rom: { open: [], left: [], right: [] } };
+  return { ex, rom: { open: [], left: [], right: [] }, drift: [] };
 }
 
 export class Store {
@@ -71,6 +72,7 @@ export class Store {
     // Fill in any exercises added after the day was recorded.
     for (const id of EXERCISE_IDS) d.ex[id] ??= { reps: 0 };
     d.rom ??= { open: [], left: [], right: [] };
+    d.drift ??= [];
     return d;
   }
 
@@ -88,6 +90,12 @@ export class Store {
   addRom(kind, mm, key = dayKey()) {
     if (mm == null || !isFinite(mm)) return;
     this.#mutDay(key).rom[kind].push(Math.round(mm * 10) / 10);
+    this.save();
+  }
+
+  /** Record how the jaw moved sideways during one completed opening (mm). */
+  addDrift({ left, right, end }, key = dayKey()) {
+    this.#mutDay(key).drift.push({ left, right, end });
     this.save();
   }
 
@@ -115,6 +123,7 @@ export class Store {
       target,
       level,
       rom: { open: max(d.rom.open), left: max(d.rom.left), right: max(d.rom.right) },
+      drift: d.drift,
     };
   }
 

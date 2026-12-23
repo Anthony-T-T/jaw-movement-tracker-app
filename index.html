@@ -71,6 +71,7 @@
 
         <p id="s-cue" class="cue"></p>
         <div id="s-status" class="status" role="status" aria-live="polite"></div>
+        <p id="s-drift" class="hint" hidden></p>
 
         <div class="meter" aria-hidden="true">
           <div id="meter-fill" class="meter-fill"></div>
@@ -110,6 +111,11 @@
           <div id="chart-open" class="chart"></div>
         </div>
         <div class="card">
+          <h2 class="card-title">Sideways drift while opening (typical each day, mm)</h2>
+          <div id="chart-drift" class="chart"></div>
+          <p class="hint">How far your chin moves off to each side on the way down. Under about 5 mm is within the camera's error. It follows your jaw, not how your teeth meet.</p>
+        </div>
+        <div class="card">
           <h2 class="card-title">Side-to-side shift (best hold each day, mm)</h2>
           <div id="chart-lateral" class="chart"></div>
         </div>
@@ -143,6 +149,7 @@
             <input id="set-sens" type="range" min="0.6" max="1.4" step="0.05" />
           </label>
           <p class="hint">Slide right if holds don't start easily, left if they start too easily.</p>
+          <label class="check"><input id="set-drift" type="checkbox" /> Note sideways drift during jaw open (turn off if the camera gets slow)</label>
           <label class="check"><input id="set-sound" type="checkbox" /> Sounds and vibration</label>
         </div>
 

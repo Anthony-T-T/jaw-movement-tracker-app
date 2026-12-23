@@ -231,6 +231,7 @@ export class Measurer {
     const out = {
       ...r,
       offPose,
+      resting: atRest,
       // Lips parted compared with rest, for people whose lips don't quite meet.
       lipPart: Math.max(0, r.lipGap - (this.rest?.lipGap ?? 0)),
       lipsClosed: r.lipGap < 0.06 && r.jawOpen < 0.2,
@@ -331,11 +332,35 @@ export class Tracker {
     // iPhone/iPad Safari's WebGL path is unreliable for MediaPipe, and the CPU
     // path is fast enough there, so use it directly.
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    try {
-      this.landmarker = await FaceLandmarker.createFromOptions(fileset, opts(ios ? 'CPU' : 'GPU'));
-    } catch {
-      this.landmarker = await FaceLandmarker.createFromOptions(fileset, opts('CPU'));
-    }
+    this.create = async () => {
+      try {
+        return await FaceLandmarker.createFromOptions(fileset, opts(ios ? 'CPU' : 'GPU'));
+      } catch {
+        return await FaceLandmarker.createFromOptions(fileset, opts('CPU'));
+      }
+    };
+    this.landmarker = await this.create();
+  }
+
+  /**
+   * A second model for sideways drift. It sees the normal frame: squashing it
+   * helps with how far the jaw opens but throws off the sideways position.
+   * Drift is an extra, so if this fails the exercise carries on without it.
+   */
+  loadDrift() {
+    this.driftLoad ??= this.create()
+      .then((m) => (this.driftLandmarker = m))
+      .catch((err) => console.warn('Drift tracking unavailable', err));
+    return this.driftLoad;
+  }
+
+  /** Raw metrics from the normal frame, or null. */
+  detectDrift(now) {
+    const v = this.video;
+    if (!this.driftLandmarker || v.readyState < 2) return null;
+    const res = this.driftLandmarker.detectForVideo(v, now);
+    const lm = res.faceLandmarks?.[0];
+    return lm ? rawMetrics(lm, [], v.videoWidth, v.videoHeight, res.facialTransformationMatrixes?.[0]?.data) : null;
   }
 
   async startCamera(onStatus = () => {}) {

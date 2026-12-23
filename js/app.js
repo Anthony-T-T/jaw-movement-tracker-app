@@ -1,11 +1,13 @@
 import { EXERCISES, RepCounter, byId } from './exercises.js';
 import { Store, dayKey } from './store.js';
 import { Tracker, Measurer, OPEN_SQUASH, POSE_LIMITS, faceInView, visibleBox, poseTooFar } from './tracker.js';
+import { DriftMeter, driftText, driftDayText } from './drift.js';
 import { renderHeatmap, renderLineChart, prettyDate } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const store = new Store();
 const measurer = new Measurer();
+const drift = new DriftMeter();
 let tracker = null;
 
 /* ---------------- Navigation ---------------- */
@@ -126,6 +128,12 @@ function beginExercise() {
   session.peak = null;
   session.lastStatus = '';
   measurer.reset();
+  drift.reset();
+  session.drift = id === 'jawOpen' && st.trackDrift;
+  session.frame = 0;
+  if (session.drift) tracker.loadDrift();
+  $('s-drift').hidden = !session.drift;
+  $('s-drift').textContent = 'Sideways drift shows here after each opening.';
 
   $('s-step').textContent = session.queue.length > 1 ? `Exercise ${session.idx + 1} of ${session.queue.length}` : 'Exercise';
   $('s-name').textContent = ex.name;
@@ -189,6 +197,11 @@ function loop(now) {
     const auto = measurer.autoIpdMm;
     if (auto && !store.settings.autoIpdMm) store.setSetting('autoIpdMm', Math.round(auto * 10) / 10);
   }
+  // Sideways drift while opening. Every third frame is enough, and keeps slower phones smooth.
+  if (session.drift && metrics && !metrics.offPose && (!drift.ready || session.frame++ % 3 === 0)) {
+    const raw = tracker.detectDrift(now);
+    if (raw) drift.update(raw, { openMm: metrics.openMm, ipdMm: store.ipdMm, resting: metrics.resting });
+  }
   drawOverlay(det?.landmarks);
 
   // Measured exercises need a resting position first.
@@ -227,6 +240,11 @@ function loop(now) {
       cue('complete');
       if (ex.measure && session.peak != null) store.addRom(romKind(ex, e.side), session.peak);
       if (ex.id === 'jawOpen' && session.peak != null) lastOpenReading = session.peak;
+      if (session.drift) {
+        const d = drift.summary();
+        if (d) store.addDrift(d);
+        $('s-drift').textContent = d ? `${driftText(d)}.` : "Couldn't judge sideways drift that time. Keep your head still.";
+      }
       updateBest();
     } else if (e.type === 'repComplete') {
       store.addRep(ex.id);
@@ -327,6 +345,7 @@ $('btn-skip').addEventListener('click', nextExercise);
 $('btn-end').addEventListener('click', () => endSession());
 $('btn-rezero').addEventListener('click', () => {
   measurer.reset();
+  drift.reset();
   flash('Relax with your teeth together to set the zero point.');
 });
 document.addEventListener('visibilitychange', async () => {
@@ -421,6 +440,7 @@ function renderProgress() {
     '<table>' +
     s.perEx.map((e) => `<tr><td>${byId(e.id).name}</td><td>${e.sets} sets · ${e.reps} reps</td></tr>`).join('') +
     `<tr><td>Best jaw opening</td><td>${fmtMm(s.rom.open)}</td></tr>` +
+    `<tr><td>Drift while opening</td><td>${driftDayText(s.drift)}</td></tr>` +
     `<tr><td>Best shift left / right</td><td>${fmtMm(s.rom.left)} / ${fmtMm(s.rom.right)}</td></tr>` +
     '</table>';
 
@@ -430,6 +450,13 @@ function renderProgress() {
   const days = store.dayKeys().map((k) => store.summary(k));
   const pts = (f) => days.filter((x) => x.rom[f] != null).map((x) => ({ key: x.key, v: x.rom[f] }));
   renderLineChart($('chart-open'), [{ name: 'Opening', color: c1, points: pts('open') }]);
+  // A typical (median) opening each day, so one odd rep doesn't set the trend.
+  const median = (a) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
+  const driftPts = (side) => days.filter((x) => x.drift.length).map((x) => ({ key: x.key, v: median(x.drift.map((d) => d[side])) }));
+  renderLineChart($('chart-drift'), [
+    { name: 'To your left', color: c1, points: driftPts('left') },
+    { name: 'To your right', color: c2, points: driftPts('right') },
+  ]);
   renderLineChart($('chart-lateral'), [
     { name: 'Left', color: c1, points: pts('left') },
     { name: 'Right', color: c2, points: pts('right') },
@@ -448,6 +475,7 @@ function renderSettings() {
   $('set-sets').value = s.setsPerDay;
   $('set-sens').value = 2 - s.sensitivity; // slider right = more sensitive
   $('set-sound').checked = s.sound;
+  $('set-drift').checked = s.trackDrift;
   $('open-factor').textContent = s.openFactor.toFixed(2);
   const best = store.summary().rom.open;
   $('last-open').textContent = lastOpenReading != null ? fmtMm(lastOpenReading) : best != null ? `${fmtMm(best)} (best today)` : 'none yet';
@@ -463,6 +491,8 @@ $('set-reps').addEventListener('change', (e) => store.setSetting('reps', Math.ro
 $('set-sets').addEventListener('change', (e) => store.setSetting('setsPerDay', Math.round(num(e.target, 1, 10) ?? 3)));
 $('set-sens').addEventListener('change', (e) => store.setSetting('sensitivity', +(2 - parseFloat(e.target.value)).toFixed(2)));
 $('set-sound').addEventListener('change', (e) => store.setSetting('sound', e.target.checked));
+
+$('set-drift').addEventListener('change', (e) => store.setSetting('trackDrift', e.target.checked));
 
 $('btn-ruler').addEventListener('click', () => {
   const ruler = num($('ruler-mm'), 5, 80);

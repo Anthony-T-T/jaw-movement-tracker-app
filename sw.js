@@ -8,6 +8,7 @@ const SHELL = [
   'js/exercises.js',
   'js/store.js',
   'js/tracker.js',
+  'js/drift.js',
   'js/charts.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
