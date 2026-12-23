@@ -59,11 +59,11 @@ export const EXERCISES = [
     name: 'Jaw shift left / right',
     cue: 'Slide your lower jaw to the left and hold, then to the right and hold.',
     unit: 'mm',
-    // Scores for shifts are in mm of chin movement away from your resting position.
+    // Scored in mm of sideways jaw movement, after lip and head movement are removed.
     start: 3,
     stop: 1.5,
     sides: ['left', 'right'],
-    score: (m) => ({ left: m.shiftMm == null ? 0 : m.shiftMm, right: m.shiftMm == null ? 0 : -m.shiftMm }),
+    score: (m) => ({ left: m.shiftScore, right: -m.shiftScore }),
     measure: (m) => (m.shiftMm == null ? null : Math.abs(m.shiftMm)),
   },
 ];

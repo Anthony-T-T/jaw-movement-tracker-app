@@ -211,7 +211,7 @@ function loop(now) {
 
   // Track the peak measurement during the hold.
   if (c.state === 'holding' && ex.measure && metrics && scores != null) {
-    const v = ex.id === 'jawOpen' ? metrics.openMm : typeof scores === 'object' ? scores[side] : null;
+    const v = ex.id === 'jawOpen' ? metrics.openMm : side === 'right' ? -metrics.shiftMm : metrics.shiftMm;
     if (v != null) session.peak = session.peak == null ? v : Math.max(session.peak, v);
     $('m-peak').textContent = fmtMm(session.peak);
   }
@@ -284,7 +284,7 @@ function loop(now) {
     $('s-debug').textContent =
       `state ${c.state} side ${side ?? '-'} score ${r(s)} (start ${r(c.start)} stop ${r(c.stop)})\n` +
       `smile ${r(metrics.smile)} pucker ${r(metrics.pucker)} jawOpen ${r(metrics.jawOpen)} teeth ${r(metrics.teethShow)}\n` +
-      `lipGap ${r(metrics.lipGap)} openMm ${r(metrics.openMm)} shiftMm ${r(metrics.shiftMm)} ipd ${store.ipdMm} rest ${measurer.calibrated}\n` +
+      `lipGap ${r(metrics.lipGap)} openMm ${r(metrics.openMm)} shiftMm ${r(metrics.shiftMm)} shiftScore ${r(metrics.shiftScore)} ipd ${store.ipdMm} rest ${measurer.calibrated}\n` +
       `yaw ${r(metrics.yaw)} pitch ${r(metrics.pitch)} offPose ${metrics.offPose}`;
   }
 }

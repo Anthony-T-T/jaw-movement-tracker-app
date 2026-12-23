@@ -15,6 +15,7 @@ const L = {
   forehead: 10,
   noseBridge: 168,
   subnasale: 2,
+  upperLip: 0,
   chin: 152,
   lipInnerTop: 13,
   lipInnerBottom: 14,
@@ -59,6 +60,24 @@ export const POSE_LIMITS = { opening: { yaw: 12, pitch: 15 }, shift: { yaw: 6, p
 /** Opening the jaw also nudges the model's pitch by about this much per mm. */
 const PITCH_PER_OPEN_MM = 0.36;
 
+/**
+ * Side shift. All constants come from test photos of two faces warped by known
+ * amounts. The model drags the chin along when only the lips move, and turning
+ * the head moves the chin in the picture, so both are taken out:
+ *   chin     = chin movement + YAW_MM_PER_DEG * head turn
+ *   reading  = (chin - READ.lip * upper lip) / READ.follow     best mm estimate
+ *   evidence = (chin - DETECT.lip * upper lip) / DETECT.follow  strict, for counting
+ * `follow` is the part of a real shift that is left after the subtraction.
+ */
+const YAW_MM_PER_DEG = 0.3;
+const READ = { lip: 0.7, follow: 0.37 };
+const DETECT = { lip: 1.1, follow: 0.25 };
+/**
+ * How much a head turn moves the chin differs from face to face, so the evidence
+ * must also beat this many mm per degree away from rest (past a small wobble).
+ */
+const POSE_DOUBT = { yaw: 1, pitch: 0.8, wobble: 1.5 };
+
 /** Hold a new pose, relaxed, for this long and it becomes the resting pose. */
 const REREST_MS = 2500;
 
@@ -96,6 +115,7 @@ export function rawMetrics(landmarks, blendshapes, width, height, matrix) {
   const chin = Q(L.chin);
   const open = dot(sub(chin, Q(L.subnasale)), down) / ipd2;
   const lateral = dot(sub(chin, Q(L.noseBridge)), ux) / ipd2;
+  const upperLip = dot(sub(Q(L.upperLip), Q(L.noseBridge)), ux) / ipd2;
   const lipGap = dist(P(L.lipInnerTop), P(L.lipInnerBottom)) / ipd;
   const mouthWidth = dist(P(L.mouthCornerR), P(L.mouthCornerL)) / ipd;
 
@@ -109,6 +129,7 @@ export function rawMetrics(landmarks, blendshapes, width, height, matrix) {
     irisRatio: irisDiam / ipd, // iris diameter / pupil distance
     open,
     lateral,
+    upperLip,
     lipGap,
     mouthWidth,
     smile: avg('mouthSmileLeft', 'mouthSmileRight'),
@@ -148,7 +169,7 @@ export function visibleBox(videoW, videoH, boxW, boxH) {
 }
 
 /** What is remembered about your resting position. */
-const REST_KEYS = ['open', 'lateral', 'lipGap', 'yaw', 'pitch'];
+const REST_KEYS = ['open', 'lateral', 'upperLip', 'lipGap', 'yaw', 'pitch'];
 
 /**
  * Keeps a running "at rest" baseline for jaw position (mouth closed, jaw
@@ -165,6 +186,7 @@ export class Measurer {
     this.rest = null;
     this.restFrames = 0;
     this.movedPose = null;
+    this.smooth = null;
   }
 
   get calibrated() {
@@ -195,8 +217,9 @@ export class Measurer {
     let atRest = relaxed && !offPose && Math.abs(r.yaw) < 20;
     if (atRest && this.calibrated) {
       // Once we have a baseline, only nudge it with frames that are already close
-      // to it (about 1.5 mm), so a held shift can never become the new "rest".
-      atRest = Math.abs(r.lateral - this.rest.lateral) < 0.024 && Math.abs(r.open - this.rest.open) < 0.03;
+      // to it (0.5 mm sideways, 2 mm down), so a held movement can never become
+      // the new "rest".
+      atRest = Math.abs(r.lateral - this.rest.lateral) < 0.008 && Math.abs(r.open - this.rest.open) < 0.03;
     }
     if (atRest) {
       const a = this.restFrames < 15 ? 0.3 : 0.03;
@@ -212,11 +235,14 @@ export class Measurer {
       lipsApart: r.lipGap >= 0.06,
       openMm: null,
       shiftMm: null,
+      shiftScore: 0,
     };
     if (this.calibrated) {
       out.openMm = this.#opening(r, ipdMm) * openFactor;
       // Positive = chin moved toward your left.
-      out.shiftMm = (r.lateral - this.rest.lateral) * ipdMm;
+      const shift = this.#shift(r, ipdMm);
+      out.shiftMm = shift.mm;
+      out.shiftScore = shift.score;
     }
     return out;
   }
@@ -230,6 +256,25 @@ export class Measurer {
     const drop = (r.open - this.rest.open) * ipdMm;
     const gap = (r.lipGap - this.rest.lipGap) * ipdMm;
     return Math.max(0, Math.min(drop, gap * 1.3));
+  }
+
+  /** Sideways jaw shift with lip movement and small head turns removed. */
+  #shift(r, ipdMm) {
+    // Averaged over several frames, because the correction amplifies jitter.
+    const now = { lateral: r.lateral, upperLip: r.upperLip, yaw: r.yaw, pitch: r.pitch };
+    this.smooth ??= now;
+    for (const k in now) this.smooth[k] += 0.25 * (now[k] - this.smooth[k]);
+    const s = this.smooth;
+    const yaw = s.yaw - this.rest.yaw;
+    const pitch = s.pitch - this.rest.pitch;
+    const chin = (s.lateral - this.rest.lateral) * ipdMm + YAW_MM_PER_DEG * yaw;
+    const lip = (s.upperLip - this.rest.upperLip) * ipdMm;
+
+    const past = (deg) => Math.max(0, Math.abs(deg) - POSE_DOUBT.wobble);
+    const doubt = POSE_DOUBT.yaw * past(yaw) + POSE_DOUBT.pitch * past(pitch);
+    const evidence = (chin - DETECT.lip * lip) / DETECT.follow;
+    const score = evidence * chin > 0 ? Math.sign(chin) * Math.max(0, Math.abs(evidence) - doubt) : 0;
+    return { score, mm: Math.abs(score) < 0.5 ? 0 : (chin - READ.lip * lip) / READ.follow };
   }
 
   #checkPose(r, { ipdMm, limits, relaxed, t }) {

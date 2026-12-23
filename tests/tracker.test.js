@@ -58,3 +58,21 @@ test('settling into a new position re-learns rest instead of blocking forever', 
   assert.equal(out.offPose, false);
   assert.equal(m.calibrated, true);
 });
+
+test('moving only the lips sideways is not a jaw shift', () => {
+  const at = settled(POSE_LIMITS.shift);
+  // The model drags the chin along about 0.6 mm for each mm the lips move.
+  const lips = at({ upperLip: mm(3), lateral: mm(3.3) });
+  assert.equal(lips.shiftScore, 0);
+  assert.equal(lips.shiftMm, 0);
+  // In a real shift the chin leads the upper lip.
+  assert.ok(at({ upperLip: mm(1.5), lateral: mm(3.5) }).shiftMm > 5);
+  assert.ok(at({ upperLip: -mm(1.8), lateral: -mm(3.9) }).shiftMm < -5);
+});
+
+test('a small head turn is not a jaw shift', () => {
+  const at = settled(POSE_LIMITS.shift);
+  const out = at({ yaw: 8, lateral: -mm(1.5) });
+  assert.equal(out.offPose, false);
+  assert.ok(Math.abs(out.shiftScore) < 1);
+});
