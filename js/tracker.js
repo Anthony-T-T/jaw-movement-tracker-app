@@ -53,15 +53,22 @@ export function rawMetrics(landmarks, blendshapes, width, height) {
       dist(P(L.irisLEdge[2]), P(L.irisLEdge[3]))) /
     4;
 
-  // Face axes from the rigid upper face, so they don't move with the jaw.
+  // Jaw movement is measured in the image plane, along axes taken from the eye
+  // line, which doesn't move with the jaw. The model's depth (z) estimate is
+  // left out: when the mouth opens it pushes the chin backwards in depth, and
+  // projecting that onto a tilted "down" axis cancelled about half of the
+  // real opening. You face the camera for these exercises, so the image plane
+  // is the face plane.
+  const Q = (i) => [landmarks[i].x * width, landmarks[i].y * height, 0];
+  const ipd2 = dist(Q(L.irisR), Q(L.irisL));
   // ux points toward the subject's own left (independent of camera mirroring).
-  const ux = unit(sub(P(L.eyeOuterL), P(L.eyeOuterR)));
-  let down = sub(P(L.noseBridge), P(L.forehead));
-  down = unit(sub(down, ux.map((v) => v * dot(down, ux))));
+  const ux = unit(sub(Q(L.eyeOuterL), Q(L.eyeOuterR)));
+  let down = [-ux[1], ux[0], 0];
+  if (dot(down, sub(Q(L.chin), Q(L.noseBridge))) < 0) down = down.map((v) => -v);
 
-  const chin = P(L.chin);
-  const open = dot(sub(chin, P(L.subnasale)), down) / ipd;
-  const lateral = dot(sub(chin, P(L.noseBridge)), ux) / ipd;
+  const chin = Q(L.chin);
+  const open = dot(sub(chin, Q(L.subnasale)), down) / ipd2;
+  const lateral = dot(sub(chin, Q(L.noseBridge)), ux) / ipd2;
   const lipGap = dist(P(L.lipInnerTop), P(L.lipInnerBottom)) / ipd;
   const mouthWidth = dist(P(L.mouthCornerR), P(L.mouthCornerL)) / ipd;
 
@@ -118,9 +125,9 @@ export class Measurer {
    * `freeze` stops the resting baseline from being updated (used while a hold
    * is in progress so a slow, steady shift isn't mistaken for "rest").
    */
-  update(r, { ipdMm, openFactor = 1, freeze = false }) {
-    // Iris landmarks are only reliable when looking roughly at the camera.
-    if (this.irisRatios.length < 300) this.irisRatios.push(r.irisRatio);
+  update(r, { ipdMm, openFactor = 1, freeze = false, squashed = false }) {
+    // Iris size sets the mm scale; skip squashed frames, where it is distorted.
+    if (!squashed && this.irisRatios.length < 300) this.irisRatios.push(r.irisRatio);
 
     let atRest = !freeze && r.jawOpen < 0.06 && r.lipGap < 0.05 && r.jawSide < 0.12 && r.pucker < 0.4;
     if (atRest && this.calibrated) {
@@ -146,11 +153,26 @@ export class Measurer {
   }
 }
 
+/**
+ * How much to squash the camera frame vertically while measuring jaw opening.
+ *
+ * The face landmark model was trained mostly on ordinary expressions, so with a
+ * wide-open mouth it stops following the chin. In tests with a face whose jaw
+ * was opened by a known amount, the chin landmark stopped moving at about 27 mm
+ * of real opening. Squashing the frame makes a wide-open face look like a
+ * moderately open one, which the model follows further; the landmarks are
+ * stretched back to true proportions afterwards.
+ */
+export const OPEN_SQUASH = 0.6;
+
 export class Tracker {
   constructor(video) {
     this.video = video;
     this.landmarker = null;
     this.lastTime = -1;
+    /** Vertical scale applied to frames before detection (1 = none). */
+    this.squash = 1;
+    this.canvas = document.createElement('canvas');
   }
 
   async init(onStatus = () => {}) {
@@ -193,7 +215,21 @@ export class Tracker {
     const v = this.video;
     if (!this.landmarker || v.readyState < 2 || v.currentTime === this.lastTime) return undefined;
     this.lastTime = v.currentTime;
-    const res = this.landmarker.detectForVideo(v, now);
+    let src = v;
+    if (this.squash !== 1) {
+      // Landmarks come back as fractions of the frame, so reading them against
+      // the real video size below undoes the squash.
+      const c = this.canvas;
+      const w = v.videoWidth;
+      const h = Math.round(v.videoHeight * this.squash);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      c.getContext('2d').drawImage(v, 0, 0, w, h);
+      src = c;
+    }
+    const res = this.landmarker.detectForVideo(src, now);
     const lm = res.faceLandmarks?.[0];
     if (!lm) return null;
     return {

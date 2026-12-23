@@ -46,9 +46,12 @@ export const EXERCISES = [
     name: 'Jaw open',
     cue: 'Open your mouth as wide as you comfortably can.',
     unit: 'mm',
-    start: 0.35,
-    stop: 0.15,
-    score: (m) => m.jawOpen,
+    // Scored on the measured opening (mm from rest), because the frame is
+    // squashed for this exercise and the model's jawOpen value reads low then.
+    start: 10,
+    stop: 5,
+    squash: true,
+    score: (m) => (m.openMm == null ? 0 : m.openMm),
     measure: (m) => m.openMm,
   },
   {

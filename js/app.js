@@ -1,6 +1,6 @@
 import { EXERCISES, RepCounter, byId } from './exercises.js';
 import { Store, dayKey } from './store.js';
-import { Tracker, Measurer } from './tracker.js';
+import { Tracker, Measurer, OPEN_SQUASH } from './tracker.js';
 import { renderHeatmap, renderLineChart, prettyDate } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -133,7 +133,9 @@ function beginExercise() {
   $('s-reps-total').textContent = st.reps;
   $('s-measure').hidden = !ex.measure;
   $('btn-rezero').hidden = !ex.measure;
-  $('btn-skip').textContent = session.idx < session.queue.length - 1 ? 'Skip' : 'Finish';
+  $('btn-skip').textContent = session.idx < session.queue.length - 1 ? 'Next exercise ›' : 'Finish ✓';
+  // Jaw opening is measured on a vertically squashed frame (see tracker.js).
+  tracker.squash = ex.squash ? OPEN_SQUASH : 1;
   updateRepsLabel();
   updateBest();
   setRing(0, '');
@@ -175,6 +177,7 @@ function loop(now) {
       ipdMm: store.ipdMm,
       openFactor: store.settings.openFactor,
       freeze: c.state !== 'ready',
+      squashed: tracker.squash !== 1,
     });
     const auto = measurer.autoIpdMm;
     if (auto && !store.settings.autoIpdMm) store.setSetting('autoIpdMm', Math.round(auto * 10) / 10);

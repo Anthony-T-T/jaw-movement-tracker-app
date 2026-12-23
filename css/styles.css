@@ -604,3 +604,10 @@ body.in-session {
   border-radius: 8px;
   padding: 6px 8px;
 }
+
+.session-controls {
+  margin: 0 0 10px;
+}
+.session-controls .btn {
+  padding: 12px 14px;
+}
